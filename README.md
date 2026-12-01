@@ -1,2 +1,1 @@
-# LLOD
-LLOD Roblox.
+# Last Line of Defense (LLOD)
