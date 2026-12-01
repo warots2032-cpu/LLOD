@@ -1,0 +1,31 @@
+,,,
+LLOD land vehicle weapon compatibility,,,
+v1.0 | 27 Nov 2026 | 32 planned vehicles × 65 equipment IDs | GAME-asset approval,,,
+,,,
+Audit measure,Value,,
+Vehicle models,32,,
+Equipment IDs,65,,
+Individual vehicle × item pairs,2080,,
+Allowed concept pairs,188,,
+Conditional pairs (disabled),98,,
+Blocked pairs,1794,,
+Fixed / integrated approvals,41,,
+Launch vehicles,20,,
+Update 2 vehicles,12,,
+Default for unreviewed,Blocked,,
+,,,
+Decision,Meaning,Gunsmith behavior,Asset state
+Allowed,Whitelisted in game design,Display when supported model is ready,Not proof an asset already exists
+Conditional,Variant or animation not built,Disable / display requires modeling,Never unlock by purchase alone
+Blocked,No permitted loadout,Do not offer in equip UI,New approvals require workbook revision
+Fixed,Integrated part of an Allowed pair,Cannot unequip/replace independently,Shares turret asset and animations
+,,,
+,,,
+Important exception,Affected model,Rule,Reason
+Integrated duo,B08 BMP-3,P13 30 mm + P15 100 mm coexist,One integrated turret assembly
+Integrated AA,C16 and B12,Gun + SAM + radar coexist,"One specialist system, not three slots"
+Roof options,"C03, C07, B01, B02",Select one primary roof station,No stacked roof turrets
+No combat stations,"Ambulance, cargo/fuel, recovery, radar",Keep specialist function,Do not weaponize support variants
+Game numbers,All extra gear / ammo variants,Effects are LLOD proposals,Base weapon damage still comes from existing chart
+Existing specs: https://docs.google.com/document/d/1uaAxLiv1sSFCnbv-ak-LXi3u-KNd1ibr0xUff6sgdp4/edit,,,
+Prior cross-platform audit: https://docs.google.com/spreadsheets/d/1rTB77EXOUf24RzV1l6qjGlPCgruJ4TEMFE7jqqGEwe0/edit,,,
