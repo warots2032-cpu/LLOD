@@ -1,0 +1,216 @@
+<?xml version='1.0' encoding='utf-8'?>
+<roblox version="4"><Item class="Folder" referent="RBXLLODRoleServer"><Properties><string name="Name">LLODRoleServer</string></Properties><Item class="ModuleScript" referent="RBXGamepasses"><Properties><string name="Name">Gamepasses</string><ProtectedString name="Source">local Market=game:GetService("MarketplaceService")
+local config=require(script.Parent.RoleConfig)
+local Passes={}
+local users={}
+function Passes.clear(player) users[player]=nil end
+function Passes.invalidate(player,id)
+    if users[player] then users[player][id]=nil end
+end
+function Passes.lookup(player,key)
+    local id=config.passes[key].id
+    if id&lt;=0 then return {} end
+    users[player]=users[player] or {}
+    local cache=users[player]
+    local old=cache[id]
+    if old and old.expires&gt;os.clock() then return old end
+    local ok,owned=pcall(Market.UserOwnsGamePassAsync,Market,player.UserId,id)
+    local result={owned=ok and owned, expires=os.clock()+10}
+    if ok and not owned then
+        local valid,info=pcall(Market.GetProductInfo,Market,id,Enum.InfoType.GamePass)
+        if valid and info.IsForSale and type(info.PriceInRobux)=="number" then
+            result.id=id
+            result.price=info.PriceInRobux
+        end
+    end
+    cache[id]=result
+    return result
+end
+return Passes
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXProfiles"><Properties><string name="Name">Profiles</string><ProtectedString name="Source">local store = game:GetService("DataStoreService"):GetDataStore("LLOD_RoleProgression")
+local Profiles = {changed=Instance.new("BindableEvent"), tracks={crew=true,pilot=true,assault=true,recon=true,tactics=true,special=true}}
+local cache = {}
+local function normalize(raw)
+    local data = raw
+    if data == nil then data = {} end
+    assert(type(data)=="table" and (data.schema==nil or data.schema==1))
+    data.schema = 1
+    if data.exp==nil then data.exp={} end
+    if data.rewards==nil then data.rewards={} end
+    assert(type(data.exp)=="table" and type(data.rewards)=="table")
+    for track in pairs(Profiles.tracks) do
+        if data.exp[track]==nil then data.exp[track]=0 end
+        local value=data.exp[track]
+        assert(type(value)=="number" and value&gt;=0 and value&lt;2^53 and value%1==0)
+    end
+    return data
+end
+function Profiles.load(player)
+    local ok,data=pcall(function() return normalize(store:GetAsync(tostring(player.UserId))) end)
+    if player.Parent then
+        cache[player]=ok and data or false
+        Profiles.changed:Fire(player)
+    end
+end
+function Profiles.get(player) return cache[player] end
+function Profiles.remove(player) cache[player]=nil end
+-- Trusted server producers use a monotonic sequence per producer per player.
+function Profiles.reward(player, track, amount, producer, sequence)
+    if not cache[player] or not Profiles.tracks[track] or type(amount)~="number" or amount&lt;=0 or amount%1~=0
+        or type(producer)~="string" or #producer==0 or type(sequence)~="number" or sequence%1~=0 or sequence&lt;1 then return false end
+    local ok,data=pcall(function()
+        return store:UpdateAsync(tostring(player.UserId),function(raw)
+            local d=normalize(raw)
+            local previous=d.rewards[producer] or 0
+            if sequence&lt;=previous then return d end
+            assert(sequence==previous+1 and d.exp[track]+amount&lt;2^53)
+            d.exp[track]+=amount
+            d.rewards[producer]=sequence
+            return d
+        end)
+    end)
+    if ok and cache[player] then
+        for key in pairs(Profiles.tracks) do cache[player].exp[key]=math.max(cache[player].exp[key],data.exp[key]) end
+        Profiles.changed:Fire(player)
+    end
+    return ok
+end
+return Profiles
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXProgression"><Properties><string name="Name">Progression</string><ProtectedString name="Source">local Config = require(script.Parent.ProgressionConfig)
+return function(names, exp)
+    local titles = Config.names[names]
+    local thresholds = #titles == 15 and Config.standard or Config.premium
+    local level = 1
+    while thresholds[level+1] and exp &gt;= thresholds[level+1] do level += 1 end
+    local nextExp = thresholds[level+1]
+    return {level=level, name=titles[level], exp=exp, nextName=titles[level+1],
+        nextThreshold=nextExp, remaining=nextExp and nextExp-exp or 0, mastery=not nextExp,
+        progress=nextExp and (exp-thresholds[level])/(nextExp-thresholds[level]) or 1}
+end
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXProgressionConfig"><Properties><string name="Name">ProgressionConfig</string><ProtectedString name="Source">local Config = { names = {} }
+Config.standard = {0, 150, 450, 900, 1500, 2300, 3400, 4900, 6900, 9500, 12800, 16900, 22000, 28300, 36000}
+Config.names.Crew = {"Seaman Recruit", "Seaman Apprentice", "Seaman", "Petty Officer Third Class", "Petty Officer Second Class", "Petty Officer First Class", "Chief Petty Officer", "Senior Chief Petty Officer", "Master Chief Petty Officer", "Ensign", "Lieutenant Junior Grade", "Lieutenant", "Lieutenant Commander", "Commander", "Captain"}
+Config.names.Personnel = {"Recruit", "Private", "Private Second Class", "Private First Class", "Specialist", "Sergeant", "Staff Sergeant", "Sergeant First Class", "Master Sergeant", "Sergeant Major", "Warrant Officer 1", "Chief Warrant Officer 2", "Chief Warrant Officer 3", "Chief Warrant Officer 4", "Chief Warrant Officer 5"}
+Config.names.Pilot = {"Airman Basic", "Airman", "Airman First Class", "Senior Airman", "Staff Sergeant", "Technical Sergeant", "Master Sergeant", "Senior Master Sergeant", "Chief Master Sergeant", "Second Lieutenant", "First Lieutenant", "Captain", "Major", "Lieutenant Colonel", "Colonel"}
+Config.names.Marines = {"Private", "Private First Class", "Lance Corporal", "Corporal", "Sergeant", "Staff Sergeant", "Gunnery Sergeant", "Master Sergeant", "Master Gunnery Sergeant", "Second Lieutenant", "First Lieutenant", "Captain", "Major", "Lieutenant Colonel", "Colonel"}
+Config.names.Infantryman = {"Recruit", "Private", "Private Second Class", "Private First Class", "Corporal", "Sergeant", "Staff Sergeant", "Sergeant First Class", "Master Sergeant", "Sergeant Major", "Second Lieutenant", "First Lieutenant", "Captain", "Major", "Lieutenant Colonel"}
+Config.premium = {0, 1725, 5175, 9600, 16500, 27000}
+Config.names.SEAL = {"SO3", "SO2", "SO1", "SOC", "SOCS", "SOCM"}
+Config.names.Delta = {"Operator I", "Operator II", "Operator III", "Operator IV", "Operator V", "Operator VI"}
+Config.names.ISA = {"Junior Analyst", "Analyst", "Senior Analyst", "Intelligence Specialist", "Senior Specialist", "Principal Analyst"}
+Config.names.SR = {"Senior Airman", "Staff Sergeant", "Technical Sergeant", "Master Sergeant", "Senior Master Sergeant", "Chief Master Sergeant"}
+return Config
+</ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXRoleConfig"><Properties><string name="Name">RoleConfig</string><ProtectedString name="Source">local Config = {
+    capacity = 1,
+    passes = {
+        assault = {id = 0, planningPrice = 99}, pilot = {id = 0, planningPrice = 199},
+        recon = {id = 0, planningPrice = 299}, tactics = {id = 0, planningPrice = 399},
+        special = {id = 0, planningPrice = 399},
+    },
+}
+local function role(id, csg, bunker, description, track, ranks, gate, minimum, pass)
+    return {id=id, names={CSG=csg, Bunker=bunker}, description=description, track=track,
+        ranks=ranks, gate=gate, minimum=minimum or 0, pass=pass, images={CSG="", Bunker=""}}
+end
+Config.roles = {
+    role("crew","Crew","Personnel","Join the general crew. Every player starts here. Your Crew EXP carries over when you change factions and opens the ground and flight roles as you advance.", "crew", {"Crew","Personnel"}),
+    role("crew_lead","Admiral","Commanding General","Lead the faction crew. This position opens at Crew mastery. Eligible players can take the available seat for their faction, with the leadership title replacing the usual rank display.",nil,nil,"crew",36000),
+    role("recon","Special Reconnaissance","Intelligence Support Activity","Join the intelligence team. This role shares a specialist EXP balance with its counterpart in the other faction. Your displayed rank follows the faction you currently serve.","recon",{"SR","ISA"},nil,nil,"recon"),
+    role("pilot","Pilot","Pilot","Join the flight crew. Qualify through Crew EXP or use early access to enter the flight track. From there, your flight rank follows your Pilot EXP in either faction.","pilot",{"Pilot","Pilot"},"crew",5000,"pilot"),
+    role("pilot_lead","General of the Air Force","General of the Air Force","Lead the flight team. Reach mastery in the Pilot track to qualify for this seat. Each faction has its own flight leader, so check the slot status before selecting it.",nil,nil,"pilot",36000),
+    role("tactics","24th Special Tactics Squadron","24th Special Tactics Squadron","Join the specialist squadron. Both factions share this squadron’s six ranks. Its EXP belongs to the squadron, so your progress here stays separate from your standard Pilot and reconnaissance careers.","tactics",{"SR","SR"},nil,nil,"tactics"),
+    role("assault","Marines","Infantryman","Join the ground team. Crew EXP opens this role, and early access is also available when configured. Your Assault EXP carries across factions while each faction uses its own rank titles.","assault",{"Marines","Infantryman"},"crew",2000,"assault"),
+    role("assault_lead","Landing Force Commander","Strike Commander","Lead the ground team. This seat opens to players who reach Assault mastery. It uses a fixed leadership title and becomes available when the faction’s current ground leader leaves the role.",nil,nil,"assault",36000),
+    role("special","Navy SEALs","Delta Force","Join the faction’s specialist team. A single entitlement opens both faction equivalents. They share specialist EXP, with Navy SEAL ratings on the CSG side and Operator titles on the Bunker side.","special",{"SEAL","Delta"},nil,nil,"special"),
+}
+return Config
+</ProtectedString></Properties></Item><Item class="Script" referent="RBXRoleService"><Properties><string name="Name">RoleService</string><ProtectedString name="Source">local Players=game:GetService("Players")
+local Market=game:GetService("MarketplaceService")
+local Profiles=require(script.Parent.Profiles)
+local Roles=require(script.Parent.RoleConfig)
+local rank=require(script.Parent.Progression)
+local Passes=require(script.Parent.Gamepasses)
+local folder=Instance.new("Folder")
+folder.Name="LLODRoles"
+local request=Instance.new("RemoteFunction",folder)
+request.Name="Request"
+local changed=Instance.new("RemoteEvent",folder)
+changed.Name="Changed"
+local sessions,busy,prompts={},{},{}
+local function resolve(player,faction,r)
+    local data=Profiles.get(player)
+    local card={id=r.id,title=r.names[faction],description=r.description,image=r.images[faction]}
+    card.action=data==nil and "LOADING" or "UNAVAILABLE"
+    if not data then return card end
+    if r.track then card.rank=rank(r.ranks[faction=="CSG" and 1 or 2],data.exp[r.track]) end
+    local earned=r.gate and data.exp[r.gate]&gt;=r.minimum
+    local pass=r.pass and not earned and Passes.lookup(player,r.pass) or {}
+    if earned or pass.owned or (not r.gate and not r.pass) then
+        card.action="PLAY"
+        if not r.track then
+            local count=0
+            for other,s in pairs(sessions) do
+                if other~=player and s.faction==faction and s.id==r.id then count+=1 end
+            end
+            if count&gt;=Roles.capacity then card.action="SLOT OCCUPIED" end
+        end
+    else
+        if r.gate then card.action=string.format("%d / %d EXP",data.exp[r.gate],r.minimum) end
+        if pass.id then
+            card.price=pass.price
+            if not r.gate then card.action=tostring(pass.price).." R$" end
+        end
+    end
+    return card
+end
+local function handle(player,op,faction,id)
+    if faction~="CSG" and faction~="Bunker" then return end
+    if op=="list" then
+        local cards={}
+        for _,r in ipairs(Roles.roles) do table.insert(cards,resolve(player,faction,r)) end
+        return cards
+    end
+    for _,r in ipairs(Roles.roles) do
+        if r.id~=id then continue end
+        if op=="buy" and r.pass then Passes.invalidate(player,Roles.passes[r.pass].id) end
+        local card=resolve(player,faction,r)
+        if not player.Parent then return end
+        if op=="select" and card.action=="PLAY" then
+            sessions[player]={id=id,faction=faction,title=card.title,rank=card.rank}
+            changed:FireAllClients()
+            return sessions[player]
+        elseif op=="buy" and card.price and not prompts[player] then
+            local latest=Profiles.get(player)
+            if not latest or r.gate and latest.exp[r.gate]&gt;=r.minimum then return end
+            local passId=Roles.passes[r.pass].id
+            prompts[player]=passId
+            local ok=pcall(Market.PromptGamePassPurchase,Market,player,passId)
+            if not ok then prompts[player]=nil end
+        end
+        return
+    end
+end
+request.OnServerInvoke=function(player,...)
+    if busy[player] then return end
+    busy[player]=true
+    local ok,result=pcall(handle,player,...)
+    busy[player]=nil
+    if ok then return result end
+    warn("LLOD role request failed",result)
+end
+Market.PromptGamePassPurchaseFinished:Connect(function(player,id)
+    if prompts[player]==id then prompts[player]=nil end
+    Passes.invalidate(player,id)
+    changed:FireClient(player)
+end)
+Profiles.changed.Event:Connect(function(player) changed:FireClient(player) end)
+Players.PlayerAdded:Connect(Profiles.load)
+for _,player in ipairs(Players:GetPlayers()) do task.spawn(Profiles.load,player) end
+Players.PlayerRemoving:Connect(function(player)
+    sessions[player],busy[player],prompts[player]=nil,nil,nil
+    Profiles.remove(player)
+    Passes.clear(player)
+    changed:FireAllClients()
+end)
+folder.Parent=game:GetService("ReplicatedStorage")
+</ProtectedString></Properties></Item></Item></roblox>
